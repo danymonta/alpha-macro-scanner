@@ -37,7 +37,8 @@ come numero secco, per riflettere l'incertezza reale di una stima da foto.
 - **`@google/genai`** per la chiamata a Gemini, eseguita **solo lato server**
   in una Route Handler (`src/app/api/analyze/route.ts`) — la chiave API non
   viene mai esposta al client
-- Deploy pensato per **Vercel**
+- Deploy su **Railway** (server Node.js persistente, `next start` legge
+  nativamente la `PORT` che Railway inietta — nessuna configurazione extra)
 
 ## Architettura: provider di visione astratto
 
@@ -90,9 +91,9 @@ La variabile d'ambiente richiesta è **`GEMINI_API_KEY`** (vedi
   GEMINI_API_KEY=AIzaSy...
   ```
 
-- **Su Vercel**: Project → **Settings → Environment Variables**, aggiungi
-  `GEMINI_API_KEY` con il valore della tua chiave, seleziona gli ambienti
-  (Production/Preview/Development) e fai un nuovo deploy.
+- **Su Railway**: apri il progetto → tab **Variables** → aggiungi
+  `GEMINI_API_KEY` con il valore della tua chiave → Railway fa
+  automaticamente un nuovo deploy quando salvi una variabile.
 
 La chiave **non è mai hardcoded** nel codice: viene letta solo lato server con
 `process.env.GEMINI_API_KEY` dentro `lib/vision.ts`.
@@ -108,25 +109,53 @@ limiti, l'app riprova automaticamente (fino a 3 volte, con attese di 1s, 2s
 e 4s) quando Gemini risponde con `429`, prima di mostrare un errore
 all'utente.
 
-## Deploy su Vercel
+## Deploy su Railway
 
-1. Pusha il repository su GitHub (o GitLab/Bitbucket).
-2. Su [vercel.com/new](https://vercel.com/new) importa il repository — Vercel
-   rileva automaticamente Next.js, non serve configurazione aggiuntiva.
-3. Prima del primo deploy (o subito dopo), aggiungi la variabile d'ambiente
-   `GEMINI_API_KEY` in **Settings → Environment Variables** come descritto
-   sopra.
-4. Deploy. L'endpoint `/api/analyze` gira come funzione serverless Node.js
-   (`export const runtime = "nodejs"` nella route).
+Il repository è già pushato su GitHub
+([danymonta/alpha-macro-scanner](https://github.com/danymonta/alpha-macro-scanner)),
+quindi il modo più semplice è collegarlo direttamente da lì:
 
-In alternativa, da CLI:
+### Da dashboard (consigliato, nessun CLI/login da terminale)
+
+1. Vai su [railway.app](https://railway.app) e accedi (anche con l'account
+   GitHub).
+2. **New Project → Deploy from GitHub repo** → seleziona
+   `danymonta/alpha-macro-scanner`.
+3. Railway rileva automaticamente che è un'app Next.js (builder **Nixpacks**)
+   ed esegue `npm run build` per la build e `npm run start` per l'avvio —
+   non serve `Dockerfile` né configurazione aggiuntiva.
+4. Tab **Variables** del progetto → aggiungi `GEMINI_API_KEY` con la tua
+   chiave (vedi sezione sopra per dove ottenerla). Railway rifà
+   automaticamente il deploy quando salvi la variabile.
+5. Tab **Settings → Networking** → **Generate Domain** per ottenere l'URL
+   pubblico (dominio `*.up.railway.app`, oppure collega un dominio custom).
+
+### Da CLI (alternativa)
+
+Il login è interattivo (apre il browser), quindi va lanciato da un terminale
+in cui puoi completare l'autenticazione — non da qui:
 
 ```bash
-npm i -g vercel
-vercel
-vercel env add GEMINI_API_KEY
-vercel --prod
+npm i -g @railway/cli
+railway login          # apre il browser per l'autenticazione
+railway init           # oppure `railway link` se il progetto esiste già
+railway variables --set GEMINI_API_KEY=AIzaSy...
+railway up              # builda e fa il deploy della directory corrente
+railway domain           # genera/mostra il dominio pubblico
 ```
+
+### Note tecniche per Railway
+
+- `next start` legge nativamente la variabile `PORT` che Railway inietta a
+  runtime (vedi CLI reference di Next.js: `-p`/`--port`, default 3000, **env:
+  PORT**) — nessuna modifica al codice necessaria.
+- `package.json` include `"engines": {"node": ">=20.9.0"}` (il minimo
+  richiesto da Next.js 16) così Nixpacks installa una versione di Node
+  compatibile.
+- A differenza di Vercel, su Railway il server Next.js gira come processo
+  Node persistente, non come funzioni serverless: le direttive
+  `export const runtime`/`maxDuration` nella route restano innocue ma non
+  hanno effetto (sono hint specifici per piattaforme serverless).
 
 ## Struttura principale
 
