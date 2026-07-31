@@ -1,52 +1,71 @@
 import type { MealAnalysis } from "@/lib/types";
 import MacroBar from "./MacroBar";
 
+function midpoint(range: { min: number; max: number }): number {
+  return (range.min + range.max) / 2;
+}
+
 export default function ResultCard({ data }: { data: MealAnalysis }) {
-  const maxGrams = Math.max(data.protein, data.carbs, data.fat, 1);
+  const scaleMax = Math.max(
+    data.protein.max,
+    data.carbs.max,
+    data.fat.max,
+    1,
+  );
 
   return (
-    <div className="w-full rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200">
+    <div className="pop-in relative w-full overflow-hidden rounded-2xl bg-surface p-6 shadow-xl shadow-brand/10 ring-1 ring-brand/10">
+      <div
+        aria-hidden="true"
+        className="absolute inset-x-0 top-0 h-1.5 bg-gradient-to-r from-brand via-accent to-brand"
+      />
+
       <div className="mb-4 text-center">
-        <p className="text-sm font-medium uppercase tracking-wide text-slate-400">
+        <p className="text-sm font-semibold uppercase tracking-wide text-brand">
           {data.dishName}
         </p>
-        <p className="mt-1 text-xs text-slate-400">
-          Porzione stimata: {Math.round(data.estimatedGrams)} g
+        <p className="mt-1 text-xs text-foreground/45">
+          Porzione stimata: {Math.round(data.estimatedGrams.min)}–
+          {Math.round(data.estimatedGrams.max)} g
         </p>
       </div>
 
       <div className="mb-6 text-center">
-        <span className="text-6xl font-bold tracking-tight text-slate-900">
-          {Math.round(data.calories)}
+        <span className="bg-gradient-to-br from-brand to-brand-dark bg-clip-text text-6xl font-bold tracking-tight text-transparent">
+          {Math.round(midpoint(data.calories))}
         </span>
-        <span className="ml-2 text-lg font-medium text-slate-500">kcal</span>
+        <span className="ml-2 text-lg font-medium text-foreground/50">
+          kcal
+        </span>
+        <p className="mt-1 text-xs text-foreground/45">
+          Intervallo stimato: {Math.round(data.calories.min)}–
+          {Math.round(data.calories.max)} kcal
+        </p>
       </div>
 
       <div className="flex flex-col gap-4">
         <MacroBar
           label="Proteine"
-          grams={data.protein}
-          maxGrams={maxGrams}
-          colorClassName="bg-emerald-500"
+          min={data.protein.min}
+          max={data.protein.max}
+          scaleMax={scaleMax}
+          colorClassName="bg-brand"
         />
         <MacroBar
           label="Carboidrati"
-          grams={data.carbs}
-          maxGrams={maxGrams}
-          colorClassName="bg-amber-500"
+          min={data.carbs.min}
+          max={data.carbs.max}
+          scaleMax={scaleMax}
+          colorClassName="bg-accent"
         />
         <MacroBar
           label="Grassi"
-          grams={data.fat}
-          maxGrams={maxGrams}
-          colorClassName="bg-rose-500"
+          min={data.fat.min}
+          max={data.fat.max}
+          scaleMax={scaleMax}
+          colorClassName="bg-rust"
         />
       </div>
-
-      <p className="mt-6 text-center text-xs text-slate-400">
-        Stima generata da AI: i valori sono indicativi e possono variare rispetto
-        al pasto reale.
-      </p>
     </div>
   );
 }

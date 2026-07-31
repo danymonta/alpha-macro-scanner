@@ -70,19 +70,19 @@ export default function Home() {
 
   return (
     <main className="mx-auto flex w-full max-w-md flex-1 flex-col px-5 py-8 sm:py-12">
-      <header className="mb-8 text-center">
-        <h1 className="text-3xl font-bold tracking-tight text-slate-900">
+      <header className="fade-up-in mb-8 text-center">
+        <h1 className="bg-gradient-to-br from-brand via-brand to-brand-dark bg-clip-text text-3xl font-bold tracking-tight text-transparent">
           MacroScanner
         </h1>
-        <p className="mt-2 text-sm text-slate-500">
+        <p className="mt-2 text-sm text-foreground/55">
           Scatta una foto del tuo pasto e scopri calorie e macronutrienti in
           pochi secondi.
         </p>
       </header>
 
       {previewUrl ? (
-        <div className="mb-5 overflow-hidden rounded-2xl ring-1 ring-slate-200">
-          <div className="relative aspect-[4/3] w-full bg-slate-100">
+        <div className="fade-up-in mb-5 overflow-hidden rounded-2xl ring-1 ring-brand/15">
+          <div className="relative aspect-[4/3] w-full bg-brand/5">
             <Image
               src={previewUrl}
               alt="Anteprima del pasto"
@@ -97,7 +97,7 @@ export default function Home() {
       {status === "loading" && <Spinner label="Analisi del pasto in corso…" />}
 
       {status === "error" && errorMessage ? (
-        <div className="mb-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+        <div className="fade-up-in mb-5 rounded-xl border border-rust/25 bg-rust/10 px-4 py-3 text-sm text-rust">
           {errorMessage}
         </div>
       ) : null}
@@ -113,13 +113,24 @@ export default function Home() {
           <button
             type="button"
             onClick={handleReset}
-            className="w-full rounded-2xl border border-slate-300 bg-white px-6 py-3 text-sm font-semibold text-slate-700 transition active:scale-[0.98]"
+            className="w-full rounded-2xl border border-brand/25 bg-surface px-6 py-3 text-sm font-semibold text-brand transition-all duration-300 hover:bg-brand/5 active:scale-[0.98]"
           >
             Analizza un altro pasto
           </button>
         ) : (
           <PhotoPicker onSelect={handleSelect} disabled={status === "loading"} />
         )}
+
+        <p className="flex justify-center gap-1.5 px-2 text-left text-[11px] leading-snug text-foreground/40">
+          <span aria-hidden="true" className="shrink-0">
+            ⓘ
+          </span>
+          <span>
+            Le stime nutrizionali sono generate da un&apos;intelligenza
+            artificiale e hanno scopo puramente indicativo: non sostituiscono
+            un piano nutrizionale personalizzato redatto da un professionista.
+          </span>
+        </p>
       </div>
     </main>
   );

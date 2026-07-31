@@ -1,31 +1,130 @@
 @import "tailwindcss";
 
 :root {
-  --background: #f8fafc;
-  --foreground: #0f172a;
+  --background: #faf3ee;
+  --foreground: #2a0d0d;
+  --surface: #ffffff;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-surface: var(--surface);
+
+  /* Palette "Alpha": bordeaux come colore primario, oro caldo come accento. */
+  --color-brand: #780000;
+  --color-brand-dark: #3f0000;
+  --color-brand-light: #a3272c;
+  --color-accent: #d9a441;
+  --color-accent-dark: #b8842a;
+  --color-rust: #b5502e;
+
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #0b1220;
-    --foreground: #e2e8f0;
+    --background: #170707;
+    --foreground: #f3e6e1;
+    --surface: #250a0a;
   }
 }
 
 body {
   background: var(--background);
+  background-image: radial-gradient(
+      circle at 15% -10%,
+      color-mix(in srgb, var(--color-brand) 12%, transparent) 0%,
+      transparent 55%
+    ),
+    radial-gradient(
+      circle at 100% 0%,
+      color-mix(in srgb, var(--color-accent) 10%, transparent) 0%,
+      transparent 45%
+    );
+  background-attachment: fixed;
   color: var(--foreground);
   font-family: var(--font-sans), Arial, Helvetica, sans-serif;
 }
 
-/* Nasconde lo spinner nativo dei number input, non usato qui ma utile per coerenza */
 input[type="file"] {
   display: none;
+}
+
+/* --- Animazioni ------------------------------------------------------- */
+
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes scale-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes pop-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.03);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes shimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes soft-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.55;
+  }
+}
+
+@utility fade-up-in {
+  animation: fade-up 0.55s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@utility scale-in {
+  animation: scale-in 0.4s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@utility pop-in {
+  animation: pop-in 0.6s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@utility shimmer-sweep {
+  animation: shimmer 1.6s ease-in-out infinite;
+}
+
+@utility soft-pulse {
+  animation: soft-pulse 1.8s ease-in-out infinite;
 }

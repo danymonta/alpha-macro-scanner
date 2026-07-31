@@ -1,12 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import Anthropic from "@anthropic-ai/sdk";
-import type { AnalyzeResponse, MealAnalysis } from "@/lib/types";
+import { getVisionProvider, VisionProviderError } from "@/lib/vision";
+import type { AnalyzeResponse } from "@/lib/types";
 
 export const runtime = "nodejs";
-// L'analisi di un'immagine può richiedere qualche secondo: evitiamo timeout prematuri.
+// L'analisi di un'immagine (più eventuali retry sui 429) può richiedere
+// qualche secondo: evitiamo timeout prematuri.
 export const maxDuration = 60;
-
-const MODEL = "claude-opus-5";
 
 const ALLOWED_MEDIA_TYPES = [
   "image/jpeg",
@@ -17,56 +16,6 @@ const ALLOWED_MEDIA_TYPES = [
 type AllowedMediaType = (typeof ALLOWED_MEDIA_TYPES)[number];
 
 const MAX_IMAGE_BYTES = 15 * 1024 * 1024; // ~15MB, margine sotto il limite dell'API
-
-// Schema JSON che vincola la risposta del modello: garantisce che il testo
-// restituito sia sempre JSON valido con esattamente questi campi.
-const MEAL_ANALYSIS_SCHEMA = {
-  type: "object",
-  properties: {
-    dishName: {
-      type: "string",
-      description: "Nome del piatto in italiano, breve e descrittivo.",
-    },
-    estimatedGrams: {
-      type: "number",
-      description: "Porzione stimata in grammi.",
-    },
-    calories: {
-      type: "number",
-      description: "Calorie totali stimate (kcal) per l'intera porzione.",
-    },
-    protein: {
-      type: "number",
-      description: "Proteine totali stimate in grammi per l'intera porzione.",
-    },
-    carbs: {
-      type: "number",
-      description: "Carboidrati totali stimati in grammi per l'intera porzione.",
-    },
-    fat: {
-      type: "number",
-      description: "Grassi totali stimati in grammi per l'intera porzione.",
-    },
-  },
-  required: [
-    "dishName",
-    "estimatedGrams",
-    "calories",
-    "protein",
-    "carbs",
-    "fat",
-  ],
-  additionalProperties: false,
-} as const;
-
-const SYSTEM_PROMPT =
-  "Sei un nutrizionista esperto che stima con precisione il contenuto calorico e " +
-  "nutrizionale di un pasto a partire da una singola foto. Osserva attentamente gli " +
-  "ingredienti, il metodo di cottura e le dimensioni della porzione rispetto a " +
-  "riferimenti visivi comuni nel piatto (posate, mano, piatto standard ~26cm). " +
-  "Fornisci la stima più accurata possibile, anche in assenza di informazioni certe: " +
-  "non rifiutarti mai di stimare. Rispondi SOLO con l'oggetto JSON richiesto, senza " +
-  "alcun testo aggiuntivo prima o dopo.";
 
 function parseDataUrl(
   dataUrl: string,
@@ -80,27 +29,13 @@ function parseDataUrl(
   return { mediaType: mediaType as AllowedMediaType, base64 };
 }
 
-function isMealAnalysis(value: unknown): value is MealAnalysis {
-  if (typeof value !== "object" || value === null) return false;
-  const v = value as Record<string, unknown>;
-  return (
-    typeof v.dishName === "string" &&
-    typeof v.estimatedGrams === "number" &&
-    typeof v.calories === "number" &&
-    typeof v.protein === "number" &&
-    typeof v.carbs === "number" &&
-    typeof v.fat === "number"
-  );
-}
-
 function errorResponse(error: string, status: number) {
   return NextResponse.json<AnalyzeResponse>({ ok: false, error }, { status });
 }
 
 export async function POST(req: NextRequest) {
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) {
-    console.error("ANTHROPIC_API_KEY non impostata.");
+  if (!process.env.GEMINI_API_KEY) {
+    console.error("GEMINI_API_KEY non impostata.");
     return errorResponse(
       "Configurazione del server incompleta. Contatta l'amministratore.",
       500,
@@ -133,82 +68,33 @@ export async function POST(req: NextRequest) {
     return errorResponse("Immagine troppo grande (limite ~15MB).", 413);
   }
 
-  const client = new Anthropic({ apiKey });
-
   try {
-    const response = await client.messages.create({
-      model: MODEL,
-      max_tokens: 1024,
-      thinking: { type: "disabled" },
-      output_config: {
-        effort: "low",
-        format: {
-          type: "json_schema",
-          schema: MEAL_ANALYSIS_SCHEMA,
-        },
-      },
-      system: SYSTEM_PROMPT,
-      messages: [
-        {
-          role: "user",
-          content: [
-            {
-              type: "image",
-              source: {
-                type: "base64",
-                media_type: parsed.mediaType,
-                data: parsed.base64,
-              },
-            },
-            {
-              type: "text",
-              text:
-                "Analizza il pasto in questa foto. Stima: nome del piatto, porzione " +
-                "in grammi, calorie totali, proteine, carboidrati e grassi (in grammi).",
-            },
-          ],
-        },
-      ],
+    const provider = getVisionProvider();
+    const data = await provider.analyzeMeal({
+      base64Data: parsed.base64,
+      mimeType: parsed.mediaType,
     });
-
-    if (response.stop_reason === "refusal") {
-      return errorResponse(
-        "Il modello non è riuscito ad analizzare questa immagine. Prova con un'altra foto.",
-        422,
-      );
-    }
-
-    const textBlock = response.content.find((b) => b.type === "text");
-    if (!textBlock || textBlock.type !== "text") {
-      return errorResponse("Nessuna risposta testuale ricevuta dal modello.", 502);
-    }
-
-    let data: unknown;
-    try {
-      data = JSON.parse(textBlock.text);
-    } catch {
-      console.error("Risposta non-JSON dal modello:", textBlock.text);
-      return errorResponse("Risposta del modello non interpretabile.", 502);
-    }
-
-    if (!isMealAnalysis(data)) {
-      console.error("JSON con forma inattesa:", data);
-      return errorResponse("Risposta del modello incompleta.", 502);
-    }
 
     return NextResponse.json<AnalyzeResponse>({ ok: true, data });
   } catch (err) {
-    console.error("Errore chiamata Anthropic API:", err);
-    const message =
-      err instanceof Anthropic.APIError
-        ? `Errore API (${err.status}): ${err.message}`
-        : "Errore imprevisto durante l'analisi dell'immagine.";
-    const status =
-      err instanceof Anthropic.RateLimitError
-        ? 429
-        : err instanceof Anthropic.APIError
-          ? err.status ?? 502
-          : 500;
-    return errorResponse(message, status);
+    if (err instanceof VisionProviderError) {
+      console.error(`Errore provider di visione (${err.kind}):`, err.cause ?? err);
+      switch (err.kind) {
+        case "rate_limited":
+          return errorResponse(
+            "Troppe richieste in questo momento (limite del piano gratuito). Riprova tra qualche secondo.",
+            429,
+          );
+        case "invalid_response":
+        case "provider_error":
+          return errorResponse(
+            "Il servizio di analisi non è riuscito a elaborare questa foto. Riprova.",
+            502,
+          );
+      }
+    }
+
+    console.error("Errore imprevisto durante l'analisi dell'immagine:", err);
+    return errorResponse("Errore imprevisto durante l'analisi dell'immagine.", 500);
   }
 }
