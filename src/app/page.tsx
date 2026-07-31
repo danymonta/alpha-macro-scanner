@@ -104,7 +104,7 @@ export default function Home() {
 
       {status === "success" && result ? (
         <div className="mb-5">
-          <ResultCard data={result} />
+          <ResultCard data={result} photoDataUrl={previewUrl} />
         </div>
       ) : null}
 

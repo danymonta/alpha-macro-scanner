@@ -28,6 +28,12 @@ come numero secco, per riflettere l'incertezza reale di una stima da foto.
 6. In fondo alla pagina è sempre visibile un **disclaimer**: le stime sono
    generate da un'AI e hanno scopo indicativo, non sostituiscono un piano
    nutrizionale professionale.
+7. Dalla card risultato puoi toccare **"Condividi risultato"**: l'app genera
+   al volo uno screenshot brandizzato della card (via `html-to-image`) e lo
+   condivide, insieme alla foto originale del pasto, tramite il pannello di
+   condivisione nativo del sistema (Web Share API — WhatsApp, Instagram,
+   Note, ecc.). Su browser senza supporto alla condivisione di file (es.
+   desktop) scarica direttamente l'immagine del risultato.
 
 ## Stack
 
@@ -167,12 +173,12 @@ src/
     globals.css                # Tema colore (@theme) + animazioni (@utility/@keyframes)
     api/analyze/route.ts      # Route Handler: valida l'input e chiama il vision provider
   lib/
-    vision.ts                  # Astrazione provider AI (Gemini) + retry sui 429
+    vision.ts                  # Astrazione provider AI (Gemini) + retry sui 429/503
     types.ts                   # Tipi condivisi (MealAnalysis, Range, ...)
   components/
     PhotoPicker.tsx            # Pulsante scatta/carica foto
     Spinner.tsx                # Indicatore di caricamento
-    ResultCard.tsx              # Card risultato (calorie + macro + range)
+    ResultCard.tsx              # Card risultato (calorie + macro + range) + condivisione
     MacroBar.tsx                 # Barra proporzionale con range min–max
 ```
 
@@ -185,5 +191,20 @@ src/
   server).
 - Se `GEMINI_API_KEY` non è impostata, `/api/analyze` risponde con `500` e
   un messaggio d'errore generico (senza esporre dettagli interni).
-- Sui `429` di Gemini, dopo aver esaurito i retry, la route risponde `429`
-  con un messaggio chiaro per l'utente ("riprova tra qualche secondo").
+- Sui `429`/`503` di Gemini (rate limit o modello sovraccarico), dopo aver
+  esaurito i retry la route risponde `429` con un messaggio chiaro per
+  l'utente ("riprova tra qualche secondo").
+- `gemini-2.5-flash` ha di default un budget di "thinking" dinamico che, per
+  un task di sola estrazione JSON come questo, può consumare tutto l'output
+  prima di scrivere la risposta finale (`response.text` vuoto). In
+  `lib/vision.ts` il thinking è disabilitato esplicitamente
+  (`thinkingConfig: { thinkingBudget: 0 }`) e `maxOutputTokens` è alzato a
+  2048 — se in produzione ricompare l'errore generico "il servizio non è
+  riuscito a elaborare questa foto", controlla i log del deploy (Railway →
+  Deployments → deployment attivo → Logs): `lib/vision.ts` logga lo
+  `status`/messaggio dell'errore Gemini, il `finishReason` quando la
+  risposta arriva vuota, e i primi 500 caratteri di un JSON non valido o con
+  forma inattesa.
+- La condivisione (Web Share API con file) richiede HTTPS ed è supportata
+  soprattutto su browser mobile; su browser senza supporto l'app scarica
+  l'immagine del risultato invece di aprire il pannello di condivisione.

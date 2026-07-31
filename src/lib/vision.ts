@@ -41,8 +41,14 @@ export interface VisionProvider {
 
 const GEMINI_MODEL = "gemini-2.5-flash";
 
-// Backoff esponenziale sui 429 (free tier): 1s, 2s, 4s tra i tentativi.
-const RATE_LIMIT_RETRY_DELAYS_MS = [1000, 2000, 4000];
+// Margine ampio per un output che è solo un piccolo oggetto JSON: non deve
+// mai essere il collo di bottiglia.
+const MAX_OUTPUT_TOKENS = 2048;
+
+// Backoff esponenziale sui 429/503 (free tier, o modello sovraccarico):
+// 1s, 2s, 4s tra i tentativi.
+const RETRYABLE_STATUS_CODES = new Set([429, 503]);
+const RETRY_DELAYS_MS = [1000, 2000, 4000];
 
 const RANGE_SCHEMA = {
   type: Type.OBJECT,
@@ -136,25 +142,30 @@ function sleep(ms: number): Promise<void> {
 
 /**
  * Esegue `fn`, riprovando con backoff esponenziale solo quando l'errore è un
- * 429 (rate limit) del provider — ogni altro errore viene rilanciato subito.
- * Dopo aver esaurito i tentativi, lancia un VisionProviderError("rate_limited").
+ * 429 (rate limit) o 503 (modello temporaneamente sovraccarico) del
+ * provider — ogni altro errore viene rilanciato subito. Dopo aver esaurito
+ * i tentativi, lancia un VisionProviderError("rate_limited").
  */
 async function withRateLimitRetry<T>(fn: () => Promise<T>): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     try {
       return await fn();
     } catch (err) {
-      const isRateLimited = err instanceof ApiError && err.status === 429;
-      if (!isRateLimited) throw err;
+      const isRetryable =
+        err instanceof ApiError && RETRYABLE_STATUS_CODES.has(err.status);
+      if (!isRetryable) throw err;
 
-      if (attempt >= RATE_LIMIT_RETRY_DELAYS_MS.length) {
+      if (attempt >= RETRY_DELAYS_MS.length) {
         throw new VisionProviderError(
           "Limite di richieste del provider superato dopo diversi tentativi.",
           "rate_limited",
           err,
         );
       }
-      await sleep(RATE_LIMIT_RETRY_DELAYS_MS[attempt]);
+      console.warn(
+        `Gemini ha risposto ${(err as ApiError).status}, retry tra ${RETRY_DELAYS_MS[attempt]}ms (tentativo ${attempt + 1}/${RETRY_DELAYS_MS.length})`,
+      );
+      await sleep(RETRY_DELAYS_MS[attempt]);
     }
   }
 }
@@ -186,12 +197,35 @@ class GeminiVisionProvider implements VisionProvider {
             systemInstruction: SYSTEM_INSTRUCTION,
             responseMimeType: "application/json",
             responseSchema: MEAL_ANALYSIS_SCHEMA,
+            maxOutputTokens: MAX_OUTPUT_TOKENS,
+            // gemini-2.5-flash ha il "thinking" attivo con budget dinamico
+            // di default: per un task di sola estrazione JSON può consumare
+            // tutto l'output prima di scrivere la risposta finale,
+            // lasciando `response.text` vuoto. Lo disabilitiamo: qui non
+            // serve ragionamento profondo, solo affidabilità dell'output.
+            thinkingConfig: { thinkingBudget: 0 },
           },
         }),
       );
       responseText = response.text;
+
+      if (!responseText) {
+        const candidate = response.candidates?.[0];
+        console.error(
+          "Gemini ha risposto senza testo utile.",
+          "finishReason:",
+          candidate?.finishReason,
+          "blockReason:",
+          response.promptFeedback?.blockReason,
+        );
+      }
     } catch (err) {
       if (err instanceof VisionProviderError) throw err;
+      if (err instanceof ApiError) {
+        console.error(
+          `Errore Gemini (status ${err.status}): ${err.message}`,
+        );
+      }
       throw new VisionProviderError(
         "Errore durante la chiamata al provider di visione AI.",
         "provider_error",
@@ -210,6 +244,10 @@ class GeminiVisionProvider implements VisionProvider {
     try {
       parsed = JSON.parse(responseText);
     } catch (err) {
+      console.error(
+        "JSON non valido da Gemini, primi 500 caratteri:",
+        responseText.slice(0, 500),
+      );
       throw new VisionProviderError(
         "La risposta del provider non è un JSON valido.",
         "invalid_response",
@@ -218,6 +256,10 @@ class GeminiVisionProvider implements VisionProvider {
     }
 
     if (!isMealAnalysis(parsed)) {
+      console.error(
+        "JSON da Gemini con forma inattesa:",
+        JSON.stringify(parsed).slice(0, 500),
+      );
       throw new VisionProviderError(
         "La risposta del provider non ha la forma attesa.",
         "invalid_response",
