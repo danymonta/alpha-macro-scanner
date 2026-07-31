@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef } from "react";
+import { useRef, useState } from "react";
 
 interface PhotoPickerProps {
   onSelect: (file: File) => void;
@@ -9,6 +9,11 @@ interface PhotoPickerProps {
 
 export default function PhotoPicker({ onSelect, disabled }: PhotoPickerProps) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const [isDraggingOver, setIsDraggingOver] = useState(false);
+  // Conta gli enter/leave annidati sui figli del dropzone, altrimenti il
+  // drag-leave di un figlio interno farebbe sparire l'evidenziazione mentre
+  // il file è ancora trascinato sopra il contenitore.
+  const dragDepth = useRef(0);
 
   function handleChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -17,8 +22,51 @@ export default function PhotoPicker({ onSelect, disabled }: PhotoPickerProps) {
     if (file) onSelect(file);
   }
 
+  function handleDragEnter(e: React.DragEvent<HTMLDivElement>) {
+    e.preventDefault();
+    if (disabled) return;
+    dragDepth.current += 1;
+    if (e.dataTransfer.types.includes("Files")) {
+      setIsDraggingOver(true);
+    }
+  }
+
+  function handleDragOver(e: React.DragEvent<HTMLDivElement>) {
+    // Necessario per permettere il drop: i browser lo bloccano di default.
+    e.preventDefault();
+    if (e.dataTransfer.types.includes("Files")) {
+      e.dataTransfer.dropEffect = "copy";
+    }
+  }
+
+  function handleDragLeave(e: React.DragEvent<HTMLDivElement>) {
+    e.preventDefault();
+    dragDepth.current = Math.max(0, dragDepth.current - 1);
+    if (dragDepth.current === 0) setIsDraggingOver(false);
+  }
+
+  function handleDrop(e: React.DragEvent<HTMLDivElement>) {
+    e.preventDefault();
+    dragDepth.current = 0;
+    setIsDraggingOver(false);
+    if (disabled) return;
+
+    const file = Array.from(e.dataTransfer.files).find((f) =>
+      f.type.startsWith("image/"),
+    );
+    if (file) onSelect(file);
+  }
+
   return (
-    <div className="w-full">
+    <div
+      onDragEnter={handleDragEnter}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+      className={`w-full rounded-2xl border-2 border-dashed p-2 transition-colors duration-200 ${
+        isDraggingOver ? "border-brand bg-brand/5" : "border-transparent"
+      }`}
+    >
       <input
         ref={inputRef}
         type="file"
@@ -48,6 +96,9 @@ export default function PhotoPicker({ onSelect, disabled }: PhotoPickerProps) {
         </svg>
         <span className="relative">Scatta o carica una foto</span>
       </button>
+      <p className="mt-2 text-center text-xs text-foreground/40">
+        oppure trascina qui l&apos;immagine del pasto
+      </p>
     </div>
   );
 }

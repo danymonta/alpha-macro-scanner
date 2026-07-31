@@ -5,18 +5,10 @@ import Image from "next/image";
 import PhotoPicker from "@/components/PhotoPicker";
 import Spinner from "@/components/Spinner";
 import ResultCard from "@/components/ResultCard";
+import { prepareImageForUpload } from "@/lib/image";
 import type { AnalyzeResponse, MealAnalysis } from "@/lib/types";
 
 type Status = "idle" | "loading" | "success" | "error";
-
-function fileToDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result as string);
-    reader.onerror = () => reject(reader.error ?? new Error("Lettura file fallita"));
-    reader.readAsDataURL(file);
-  });
-}
 
 export default function Home() {
   const [status, setStatus] = useState<Status>("idle");
@@ -30,7 +22,7 @@ export default function Home() {
     setResult(null);
 
     try {
-      const dataUrl = await fileToDataUrl(file);
+      const dataUrl = await prepareImageForUpload(file);
       setPreviewUrl(dataUrl);
 
       const res = await fetch("/api/analyze", {
